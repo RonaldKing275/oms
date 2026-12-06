@@ -23,7 +23,7 @@ public class OrderController {
     }
 
     @PatchMapping("/{id}/status")
-    public CustomerOrder updateStatus(@PathVariable UUID id, @RequestBody OrderStatusUpdateRequest request) {
+    public CustomerOrder updateStatus(@PathVariable UUID id, @Valid @RequestBody OrderStatusUpdateRequest request) {
         return orderService.updateOrderStatus(id, request.status());
     }
 }

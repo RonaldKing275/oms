@@ -1,5 +1,6 @@
 package io.github.ronaldking275.oms.service;
 
+import io.github.ronaldking275.oms.dto.OrderItemRequest;
 import io.github.ronaldking275.oms.dto.OrderRequest;
 import io.github.ronaldking275.oms.entity.CustomerOrder;
 import io.github.ronaldking275.oms.entity.OrderItem;
@@ -15,6 +16,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -27,6 +31,11 @@ public class OrderService {
 
     @Transactional
     public CustomerOrder placeOrder(OrderRequest request) {
+        Map<UUID, Integer> quantitiesByProductId = new LinkedHashMap<>();
+        for (OrderItemRequest itemReq : request.items()) {
+            quantitiesByProductId.merge(itemReq.productId(), itemReq.quantity(), Integer::sum);
+        }
+
         CustomerOrder order = CustomerOrder.builder()
                 .customerEmail(request.customerEmail())
                 .status(OrderStatus.NEW)
@@ -36,31 +45,33 @@ public class OrderService {
         order = orderRepository.save(order);
         BigDecimal totalAmount = BigDecimal.ZERO;
 
-        for (var itemReq : request.items()) {
-            Product product = productRepository.findById(itemReq.productId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Product not found: " + itemReq.productId()));
+        for (Map.Entry<UUID, Integer> entry : quantitiesByProductId.entrySet()) {
+            UUID productId = entry.getKey();
+            Integer quantity = entry.getValue();
 
-            if (product.getStockQuantity() < itemReq.quantity()) {
+            Product product = productRepository.findById(productId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Product not found: " + productId));
+
+            if (product.getStockQuantity() < quantity) {
                 throw new BusinessValidationException("Insufficient stock for product: " + product.getName());
             }
 
-            product.setStockQuantity(product.getStockQuantity() - itemReq.quantity());
-            productRepository.save(product);
+            product.setStockQuantity(product.getStockQuantity() - quantity);
 
             OrderItem orderItem = OrderItem.builder()
                     .order(order)
                     .product(product)
-                    .quantity(itemReq.quantity())
+                    .quantity(quantity)
                     .unitPrice(product.getPrice())
                     .build();
             orderItemRepository.save(orderItem);
 
-            BigDecimal itemTotal = product.getPrice().multiply(BigDecimal.valueOf(itemReq.quantity()));
+            BigDecimal itemTotal = product.getPrice().multiply(BigDecimal.valueOf(quantity));
             totalAmount = totalAmount.add(itemTotal);
         }
 
         order.setTotalAmount(totalAmount);
-        return orderRepository.save(order);
+        return order;
     }
 
     @Transactional
@@ -68,7 +79,21 @@ public class OrderService {
         CustomerOrder order = orderRepository.findById(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Order not found: " + orderId));
 
+        if (!order.getStatus().canTransitionTo(newStatus)) {
+            throw new BusinessValidationException(
+                    "Cannot transition order from " + order.getStatus() + " to " + newStatus
+            );
+        }
+
+        if (newStatus == OrderStatus.CANCELLED) {
+            List<OrderItem> items = orderItemRepository.findAllByOrderIdWithProduct(orderId);
+            for (OrderItem item : items) {
+                Product product = item.getProduct();
+                product.setStockQuantity(product.getStockQuantity() + item.getQuantity());
+            }
+        }
+
         order.setStatus(newStatus);
-        return orderRepository.save(order);
+        return order;
     }
 }

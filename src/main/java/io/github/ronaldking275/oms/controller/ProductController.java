@@ -1,7 +1,9 @@
 package io.github.ronaldking275.oms.controller;
 
+import io.github.ronaldking275.oms.dto.ProductRequest;
 import io.github.ronaldking275.oms.entity.Product;
-import io.github.ronaldking275.oms.repository.ProductRepository;
+import io.github.ronaldking275.oms.service.ProductService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
@@ -12,15 +14,15 @@ import java.util.List;
 @RequiredArgsConstructor
 public class ProductController {
 
-    private final ProductRepository productRepository;
+    private final ProductService productService;
 
     @PostMapping
-    public Product createProduct(@RequestBody Product product) {
-        return productRepository.save(product);
+    public Product createProduct(@Valid @RequestBody ProductRequest request) {
+        return productService.createProduct(request);
     }
 
     @GetMapping
     public List<Product> getAllProducts() {
-        return productRepository.findAll();
+        return productService.getAllProducts();
     }
 }
