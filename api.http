@@ -1,17 +1,28 @@
-### 1. Utworzenie nowego produktu (Zapis do bazy)
+### 1. Test walidacji produktu (oczekiwane: 400 Bad Request + lista błędów)
 POST http://localhost:8080/api/products
 Content-Type: application/json
 
 {
-  "name": "Myszka Logitech G Pro X",
-  "price": 599.99,
-  "stockQuantity": 15
+  "name": "",
+  "price": -10,
+  "stockQuantity": -1
 }
 
-### 2. Pobranie wszystkich produktów (Odczyt z bazy)
-GET http://localhost:8080/api/products
+### 2. Utworzenie poprawnego produktu (zapisuje {{productId}}, stock = 10, version = 0)
+POST http://localhost:8080/api/products
+Content-Type: application/json
 
-### 3. Złożenie zamówienia
+{
+  "name": "Myszka gamingowa",
+  "price": 199.99,
+  "stockQuantity": 10
+}
+
+> {%
+    client.global.set("productId", response.body.id);
+%}
+
+### 3. Złożenie zamówienia na 2 sztuki (zapisuje {{orderId}}, stock spada do 8, version = 1)
 POST http://localhost:8080/api/orders
 Content-Type: application/json
 
@@ -19,30 +30,59 @@ Content-Type: application/json
   "customerEmail": "test@example.com",
   "items": [
     {
-      "productId": "3bd13590-fff8-4de1-8f52-7bc2a3555284",
+      "productId": "{{productId}}",
       "quantity": 2
     }
   ]
 }
 
-### 4. Próba zamówienia ponad stan
-POST http://localhost:8080/api/orders
+> {%
+    client.global.set("orderId", response.body.id);
+%}
+
+### 4a. Test statusu null (oczekiwane: 400 Bad Request)
+PATCH http://localhost:8080/api/orders/{{orderId}}/status
 Content-Type: application/json
 
 {
-  "customerEmail": "test@example.com",
-  "items": [
-    {
-      "productId": "3bd13590-fff8-4de1-8f52-7bc2a3555284",
-      "quantity": 90
-    }
-  ]
+  "status": null
 }
 
-### 5. Zmiana statusu na PAID
-PATCH http://localhost:8080/api/orders/7d018d81-e79f-4f36-9ec2-7efa49704c31/status
+### 4b. Test nieznanego statusu (oczekiwane: 400 Bad Request - Malformed JSON)
+PATCH http://localhost:8080/api/orders/{{orderId}}/status
+Content-Type: application/json
+
+{
+  "status": "UNKNOWN"
+}
+
+### 5. Anulowanie zamówienia (oczekiwane: 200 OK, status = CANCELLED)
+PATCH http://localhost:8080/api/orders/{{orderId}}/status
+Content-Type: application/json
+
+{
+  "status": "CANCELLED"
+}
+
+### 6. Sprawdzenie zwrotu towaru (oczekiwane: stockQuantity wróciło na 10, version = 2)
+GET http://localhost:8080/api/products
+
+### 7. Próba zmiany statusu z CANCELLED na PAID (oczekiwane: 400 Bad Request)
+PATCH http://localhost:8080/api/orders/{{orderId}}/status
 Content-Type: application/json
 
 {
   "status": "PAID"
 }
+
+### 8. Sprawdzenie konkretnego zamówienia z listą pozycji (oczekiwane: 200 OK + tablica items)
+GET http://localhost:8080/api/orders/{{orderId}}
+
+### 9. Paginowana lista zamówień (oczekiwane: 200 OK + obiekt page i content)
+GET http://localhost:8080/api/orders?page=0&size=5&sort=createdAt,desc
+
+### 10. Sprawdzenie konkretnego produktu bez pola version (oczekiwane: 200 OK)
+GET http://localhost:8080/api/products/{{productId}}
+
+### 11. Test błędnego UUID w ścieżce (oczekiwane: 400 Bad Request w nowym ErrorResponse)
+GET http://localhost:8080/api/orders/to-nie-jest-uuid
